@@ -106,9 +106,9 @@ code{display:block;background:var(--puits);padding:12px;border-radius:4px;font:1
     <div id="sur" class="pile" hidden><p id="surT"></p><div class="deux"><button id="surNon" type="button">Annuler</button><button id="surOui" class="fort" type="button">Remplacer</button></div></div>
     <div id="mur"></div>
     <p id="vide" class="doux" hidden>Aucune playlist ici.</p>
-    <details id="dEcart" hidden><summary id="ecartT"></summary><p class="doux">L'appli n'y touche pas. Ajoute celles qui sont bien consacrées à un artiste.</p><div id="ecart"></div></details>
+    <details id="dEcart" hidden><summary id="ecartT"></summary><p class="doux">L'appli n'y touche pas. Une playlist n'est gardée que si son nom est exactement celui d'un artiste.</p><div id="ecart"></div></details>
     <button id="quitter" type="button" style="margin-top:20px">Se déconnecter</button>
-    <p class="doux">Version 5</p>
+    <p class="doux">Version 6</p>
   </section>
 </main>
 
@@ -381,10 +381,15 @@ async function parNom(nom) {
   const s = await mb('artist?limit=10&query=' + encodeURIComponent('artist:"' + nom.replace(/["\\]/g, ' ') + '"')), l = ((s && s.artists) || []).filter((x) => cle(x.name) === cle(nom)).map(tagsDe);
   if (l.length === 1) return l[0]; const m = l.filter((t) => classer(t).length); return m.length === 1 ? m[0] : []; // plusieurs homonymes possibles : on ne devine pas
 }
-/* Une playlist d'artiste porte le nom d'un artiste présent dans ses titres. Les autres ne sont jamais modifiées. */
+/* Une playlist d'artiste porte le nom d'un artiste présent dans ses titres, et rien d'autre :
+   « Slipknot » oui, « Slipknot - Laurence » ou « Rammstein Lyon » non. Les autres ne sont jamais modifiées. */
 let toutes = [];
 const ecart = (a, b) => { let l = [...Array(b.length + 1).keys()]; for (let i = 1; i <= a.length; i++) { const m = [i]; for (let j = 1; j <= b.length; j++) m[j] = Math.min(l[j] + 1, m[j - 1] + 1, l[j - 1] + (a[i - 1] !== b[j - 1])); l = m; } return l[b.length]; };
-const proche = (nom, art) => nom === art || (art.length > 3 && nom.includes(art)) || (nom.length > 3 && ecart(nom, art) <= Math.floor(Math.max(nom.length, art.length) / 4));
+const motsDe = (n) => simple(sobre(n)).replace(/^the /, '').split(' '), chiffres = (n) => n.replace(/\D/g, '');
+function memeNom(liste, artiste) { // tolère emojis, accents, espaces et une faute de frappe, mais aucun mot en plus
+  const x = motsDe(liste), y = motsDe(artiste), a = x.join(''), b = y.join(''); if (!a || !b) return false; if (a === b) return true;
+  return x.length === y.length && chiffres(a) === chiffres(b) && a.length > 4 && Math.abs(a.length - b.length) <= 1 && ecart(a, b) <= (a.length > 7 ? 2 : 1);
+}
 const estArtiste = (id) => { const f = fiche(id); return f.choix ?? f.artiste === true; };
 async function trier(p) {
   const f = fiche(p.id), c = cle(p.nom); f.nomVu = p.nom; f.vide = false;
@@ -392,8 +397,8 @@ async function trier(p) {
   const r = await api('GET', '/playlists/' + p.id + '/items?limit=50&fields=' + encodeURIComponent('items(item(artists(id,name)))')), titres = ((r && r.items) || []).map((x) => x.item && x.item.artists).filter((a) => a && a.length), n = new Map();
   for (const l of titres) for (const a of l) { const v = n.get(a.id) || { id: a.id, nom: a.name, n: 0 }; v.n++; n.set(a.id, v); }
   const l = [...n.values()].sort((a, b) => b.n - a.n), part = (x) => x.n / titres.length;
-  const a = l.find((x) => cle(x.nom) === c && part(x) >= .3) || l.find((x) => part(x) >= .5 && cle(x.nom) && proche(c, cle(x.nom))), q = a || (l[0] && part(l[0]) >= .5 ? l[0] : null);
-  f.qui = q ? { id: q.id, nom: q.nom } : null; f.artiste = !!a; f.vide = !titres.length;
+  const a = l.find((x) => cle(x.nom) === c && part(x) >= .3) || l.find((x) => part(x) >= .5 && memeNom(p.nom, x.nom)), q = a || (l[0] && part(l[0]) >= .5 ? l[0] : null);
+  f.qui = q ? { id: q.id, nom: q.nom } : null; f.artiste = !!a; f.vide = !titres.length; f.regle = 6;
   if (!f.manuel && (f.genre === null || /^D’après le nom/.test(f.source || ''))) f.genre = undefined;
 }
 async function chercher(p) {
@@ -426,7 +431,7 @@ function ecartees() {
   const l = toutes.filter((p) => !pls.includes(p) && !aTrier.includes(p)); $('dEcart').hidden = !l.length; $('ecartT').textContent = 'Playlists écartées (' + l.length + ')';
   $('ecart').replaceChildren(...l.map((p) => {
     const f = fiche(p.id), d = document.createElement('div'), t = document.createElement('span'), m = document.createElement('small'), b = document.createElement('button');
-    t.textContent = p.nom; m.textContent = f.choix === false ? 'Écartée par toi' : f.vide ? 'Vide' : f.artiste === undefined ? 'Lecture impossible' : 'Pas au nom d’un artiste'; t.append(m); b.type = 'button'; b.textContent = 'Ajouter'; b.setAttribute('aria-label', 'Ajouter ' + p.nom);
+    t.textContent = p.nom; m.textContent = f.choix === false ? 'Écartée par toi' : f.vide ? 'Vide' : f.artiste === undefined ? 'Lecture impossible' : 'Pas un nom d’artiste seul'; t.append(m); b.type = 'button'; b.textContent = 'Ajouter'; b.setAttribute('aria-label', 'Ajouter ' + p.nom);
     b.onclick = () => { f.choix = true; sauver(); admettre(p); ecartees(); resume(); fileGenres(); }; d.append(t, b); return d;
   }));
 }
@@ -512,7 +517,7 @@ async function demarrer() {
   try {
     const moi = (await api('GET', '/me')).id, l = [];
     for (let u = '/me/playlists?limit=50'; u;) { const r = await api('GET', u); for (const p of r.items || []) if (p && p.owner && p.owner.id === moi) l.push({ id: p.id, nom: p.name, image: p.images && p.images[0] ? p.images[0].url : null }); u = r.next; }
-    toutes = l; for (const p of toutes) { const f = fiche(p.id), d = DEJA[cle(p.nom)]; if (d && !f.manuel && f.genre && f.genre !== d) f.genre = undefined; if (f.genre === null && !f.manuel && Date.now() - (f.vu || 0) > 6048e5) f.genre = undefined; if (f.vide || f.nomVu !== p.nom) f.artiste = undefined; } // un genre introuvable est recherché de nouveau après une semaine
+    toutes = l; for (const p of toutes) { const f = fiche(p.id), d = DEJA[cle(p.nom)]; if (d && !f.manuel && f.genre && f.genre !== d) f.genre = undefined; if (f.genre === null && !f.manuel && Date.now() - (f.vu || 0) > 6048e5) f.genre = undefined; if (f.artiste && f.regle !== 6 && !d) { f.artiste = !!f.qui && memeNom(p.nom, f.qui.nom); f.regle = 6; } if (f.vide || f.nomVu !== p.nom) f.artiste = undefined; } // un genre introuvable est recherché de nouveau après une semaine
     pls = toutes.filter((p) => estArtiste(p.id)); aTrier = toutes.filter((p) => fiche(p.id).artiste === undefined && fiche(p.id).choix === undefined); attente = pls.filter((p) => fiche(p.id).genre === undefined); resume(); ecartees(); await Promise.all(['800 40px Archivo', '800 40px Figtree'].map((p) => document.fonts.load(p, 'Aé'))).catch(() => {}); await mur(); fileGenres();
   } catch (e) { if (lire('jeton')) $('etat').textContent = 'Lecture impossible : ' + e.message; }
 }
