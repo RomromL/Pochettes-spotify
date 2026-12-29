@@ -107,8 +107,9 @@ code{display:block;background:var(--puits);padding:12px;border-radius:4px;font:1
     <div id="mur"></div>
     <p id="vide" class="doux" hidden>Aucune playlist ici.</p>
     <details id="dEcart" hidden><summary id="ecartT"></summary><p class="doux">L'appli n'y touche pas. Une playlist n'est gardée que si son nom est exactement celui d'un artiste.</p><div id="ecart"></div></details>
-    <button id="quitter" type="button" style="margin-top:20px">Se déconnecter</button>
-    <p class="doux">Version 6</p>
+    <button id="relire" type="button" style="margin-top:20px">Relire mes playlists Spotify</button>
+    <button id="quitter" type="button">Se déconnecter</button>
+    <p class="doux">Version 7</p>
   </section>
 </main>
 
@@ -226,16 +227,31 @@ async function acces(force) {
   enCours ||= jetonDe({ grant_type: 'refresh_token', refresh_token: t.refresh, client_id: lire('client') }).finally(() => { enCours = null; });
   try { return (await enCours).access; } catch (e) { if (e.code === 'invalid_grant') { garder('jeton', null); montrer('connexion'); throw new Error('La connexion à Spotify a expiré.'); } throw e; }
 }
+/* Spotify limite le nombre de demandes, au total pour toutes les applis du compte. S'il refuse (429), plus rien ne part
+   avant l'heure indiquée, et cette heure survit à la fermeture de l'appli. */
+const enPause = () => lire('pause', 0) > Date.now(), heure = (t) => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }).replace(':', ' h ');
+const erreurPause = () => Object.assign(new Error('Spotify demande une pause. Reprise à ' + heure(lire('pause', 0) + 59999) + '.'), { pause: true });
+let dernier = 0;
 async function api(methode, chemin, jpeg) {
   for (let n = 0, force = false; ; n++) {
-    const r = await fetch(chemin.startsWith('http') ? chemin : 'https://api.spotify.com/v1' + chemin, { method: methode, headers: { Authorization: 'Bearer ' + await acces(force), ...(jpeg ? { 'Content-Type': 'image/jpeg' } : {}) }, body: jpeg });
-    if (r.ok) return r.status === 202 || r.status === 204 ? null : r.json().catch(() => null);
+    if (enPause()) throw erreurPause();
+    const jeton = await acces(force), t = Math.max(0, dernier + 350 - Date.now()); dernier = Date.now() + t; if (t) await dodo(t);
+    const r = await fetch(chemin.startsWith('http') ? chemin : 'https://api.spotify.com/v1' + chemin, { method: methode, headers: { Authorization: 'Bearer ' + jeton, ...(jpeg ? { 'Content-Type': 'image/jpeg' } : {}) }, body: jpeg });
+    if (r.ok) { garder('refus', null); return r.status === 202 || r.status === 204 ? null : r.json().catch(() => null); }
     if (r.status === 401 && !force) { force = true; continue; }
-    if (r.status === 429 && n < 3) { const s = Number(r.headers.get('Retry-After')) || 5; if (s > 60) throw new Error('Spotify demande une pause de ' + Math.ceil(s / 60) + ' min.'); await dodo(s * 1000 + 300); continue; }
+    if (r.status === 429) {
+      const quota = /QUOTA_EXCEEDED/.test(await r.text().catch(() => '')), dit = Number(r.headers.get('Retry-After')) || 0, k = lire('refus', 0);
+      if (!quota && dit && dit <= 5 && n < 2) { await dodo(dit * 1000 + 500); continue; }
+      const s = dit ? dit + 5 : (quota ? [1800, 3600] : [60, 300, 900, 1800, 3600])[Math.min(k, quota ? 1 : 4)]; // sans délai annoncé, on attend de plus en plus
+      garder('refus', k + 1); garder('pause', Date.now() + s * 1000); reprendrePlusTard(); throw erreurPause();
+    }
     if (r.status >= 500 && n < 2) { await dodo(1500); continue; }
     throw new Error(r.status === 403 ? 'Spotify refuse l’accès (403).' : 'Spotify a répondu ' + r.status + '.');
   }
 }
+let minuterie; const reprendrePlusTard = () => { clearTimeout(minuterie); if (enPause()) minuterie = setTimeout(reprendre, Math.min(lire('pause', 0) - Date.now() + 1000, 6e5)); };
+function reprendre() { if (enPause()) return reprendrePlusTard(); if (!lire('jeton')) return; if (toutes.length) fileGenres(); else demarrer(); }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && lire('pause', 0) && !enPause() && !tourne) reprendre(); });
 const montrer = (v) => { $('connexion').hidden = v !== 'connexion'; $('liste').hidden = v !== 'liste'; if (v === 'connexion') $('fiche').hidden = true; };
 $('adresse').textContent = ADRESSE;
 $('client').value = lire('client', '');
@@ -253,7 +269,7 @@ async function terminer(q) {
   try { await jetonDe({ grant_type: 'authorization_code', code: q.get('code'), redirect_uri: ADRESSE, client_id: lire('client'), code_verifier: k.verif }); garder('pkce', null); return true; } catch (e) { avis('Connexion impossible : ' + e.message); return false; }
 }
 $('valider').onclick = async () => { let u; try { u = new URL($('retour').value.trim()); } catch { return avis('Colle l’adresse complète, elle commence par https.'); } if (await terminer(u.searchParams)) { $('retour').value = ''; demarrer(); } };
-$('quitter').onclick = () => { garder('jeton', null); location.reload(); };
+$('quitter').onclick = () => { for (const k of ['jeton', 'moi', 'liste']) garder(k, null); location.reload(); };
 
 /* ================= Logos, gardés sur l'iPhone ================= */
 const base = new Promise((r) => { try { const q = indexedDB.open('pochettes-spotify', 1); q.onupgradeneeded = () => { q.result.createObjectStore('logos'); q.result.createObjectStore('avant'); }; q.onsuccess = () => r(q.result); q.onerror = () => r(null); } catch { r(null); } });
@@ -373,7 +389,7 @@ async function tagsArtiste(a) {
     const u = await mb('url?resource=' + encodeURIComponent('https://open.spotify.com/artist/' + a.id) + '&inc=artist-rels'), rel = u && (u.relations || []).find((x) => x.artist);
     if (rel) { const x = await mb('artist/' + rel.artist.id + '?inc=genres+tags'), t = x ? tagsDe(x) : []; if (t.length) return t; }
     else { const t = await parNom(a.nom); if (t.length) return t; }
-    const s = await api('GET', '/artists/' + a.id).catch(() => null); return ((s && s.genres) || []).map((g) => [g, 1]);
+    return [];
   }
   return parNom(a.nom);
 }
@@ -392,14 +408,16 @@ function memeNom(liste, artiste) { // tolère emojis, accents, espaces et une fa
 }
 const estArtiste = (id) => { const f = fiche(id); return f.choix ?? f.artiste === true; };
 async function trier(p) {
-  const f = fiche(p.id), c = cle(p.nom); f.nomVu = p.nom; f.vide = false;
-  if (DEJA[c]) { f.artiste = true; return; }
+  const f = fiche(p.id), c = cle(p.nom); f.nomVu = p.nom; f.vide = false; f.triee = Date.now();
+  if (DEJA[c]) { f.artiste = true; return false; }
+  if (/\s[-–—|/+]\s/.test(p.nom)) { f.artiste = false; f.regle = 6; return false; } // « Slipknot - Laurence »
   const r = await api('GET', '/playlists/' + p.id + '/items?limit=50&fields=' + encodeURIComponent('items(item(artists(id,name)))')), titres = ((r && r.items) || []).map((x) => x.item && x.item.artists).filter((a) => a && a.length), n = new Map();
   for (const l of titres) for (const a of l) { const v = n.get(a.id) || { id: a.id, nom: a.name, n: 0 }; v.n++; n.set(a.id, v); }
   const l = [...n.values()].sort((a, b) => b.n - a.n), part = (x) => x.n / titres.length;
   const a = l.find((x) => cle(x.nom) === c && part(x) >= .3) || l.find((x) => part(x) >= .5 && memeNom(p.nom, x.nom)), q = a || (l[0] && part(l[0]) >= .5 ? l[0] : null);
   f.qui = q ? { id: q.id, nom: q.nom } : null; f.artiste = !!a; f.vide = !titres.length; f.regle = 6;
   if (!f.manuel && (f.genre === null || /^D’après le nom/.test(f.source || ''))) f.genre = undefined;
+  return true;
 }
 async function chercher(p) {
   const f = fiche(p.id), c = cle(p.nom), fini = (genre, source, alt) => { if (f.manuel) return; Object.assign(f, { genre: genre || null, source, alt: alt || [], vu: Date.now() }); };
@@ -408,19 +426,26 @@ async function chercher(p) {
   if (k.length) fini(k[0], a.nom + ' : ' + noms, k.slice(1)); else fini(null, t.length ? a.nom + ' : ' + noms + '. Hors de ton référentiel, choisis le genre.' : 'Genre de ' + a.nom + ' introuvable : choisis-le.');
 }
 let aTrier = [], attente = [], tourne = false;
-async function fileGenres() {
-  if (tourne) return; tourne = true; let rates = 0;
-  while (aTrier.length || attente.length) {
+async function fileGenres() { // un tri (Spotify), puis un genre (MusicBrainz), et ainsi de suite, sans se presser
+  if (tourne) return; tourne = true; let rates = 0, lu = 0;
+  while ((aTrier.length && !enPause()) || attente.length) {
     if (document.hidden) { await dodo(1500); continue; }
-    const tri1 = aTrier.length > 0 && !(attente[0] && attente[0].id === ouverte), file = tri1 ? aTrier : attente, p = file.shift();
-    try {
-      if (tri1) { await trier(p); if (estArtiste(p.id)) admettre(p); else ecartees(); await dodo(120); }
-      else if (estArtiste(p.id)) { await chercher(p); await tuile(p.id); if (ouverte === p.id) dessinerFiche(); }
-      rates = 0; sauver();
-    } catch (e) { if (!lire('jeton')) break; const k = tri1 ? 'essaisTri' : 'essais'; p[k] = (p[k] || 0) + 1; if (p[k] < 3) file.push(p); if (++rates > 5) { $('etat').textContent = 'Recherche interrompue : ' + e.message + ' Rouvre l’appli pour reprendre.'; tourne = false; return; } await dodo(2500); }
-    resume();
+    for (const tri1 of [true, false]) {
+      const file = tri1 ? aTrier : attente; if (!file.length || (tri1 && (enPause() || (attente[0] && attente[0].id === ouverte)))) continue;
+      if (tri1) await dodo(Math.max(0, lu + 1500 - Date.now())); const p = file.shift();
+      try {
+        if (tri1) { if (await trier(p)) lu = Date.now(); if (estArtiste(p.id)) admettre(p); else ecartees(); }
+        else if (estArtiste(p.id)) { await chercher(p); await tuile(p.id); if (ouverte === p.id) dessinerFiche(); }
+        rates = 0; sauver();
+      } catch (e) {
+        if (!lire('jeton')) { tourne = false; return; }
+        if (e.pause) file.unshift(p);
+        else { const k = tri1 ? 'essaisTri' : 'essais'; p[k] = (p[k] || 0) + 1; if (p[k] < 3) file.push(p); if (++rates > 5) { $('etat').textContent = 'Recherche interrompue : ' + e.message + ' Rouvre l’appli pour reprendre.'; tourne = false; return; } await dodo(2500); }
+      }
+      resume();
+    }
   }
-  tourne = false; resume(); ecartees();
+  tourne = false; resume(); ecartees(); if (aTrier.length) reprendrePlusTard();
 }
 /* Ajoute une playlist à la grille, à sa place dans l'ordre de Spotify */
 function admettre(p) {
@@ -437,7 +462,7 @@ function ecartees() {
 }
 function resume() {
   const m = aTrier.length, n = pls.filter((p) => fiche(p.id).genre === undefined).length, q = pls.filter((p) => fiche(p.id).genre === null).length, r = pls.filter((p) => prete(fiche(p.id))).length;
-  $('etat').textContent = pls.length + (pls.length > 1 ? ' playlists d’artistes. ' : ' playlist d’artiste. ') + (m ? 'Tri en cours : encore ' + m + '.' : n ? 'Recherche du genre : encore ' + n + '.' : q ? 'Genre à choisir pour ' + q + '.' : pls.length ? 'Tous les genres sont trouvés.' : '');
+  $('etat').textContent = pls.length + (pls.length > 1 ? ' playlists d’artistes. ' : ' playlist d’artiste. ') + (m ? (enPause() ? erreurPause().message + ' Encore ' + m + ' à trier.' : 'Tri en cours : encore ' + m + '.') : n ? 'Recherche du genre : encore ' + n + '.' : q ? 'Genre à choisir pour ' + q + '.' : pls.length ? 'Tous les genres sont trouvés.' : '');
   $('tout').disabled = !r; $('tout').textContent = r ? 'Tout envoyer (' + r + ')' : 'Tout envoyer';
 }
 
@@ -507,20 +532,36 @@ $('tout').onclick = () => { const l = pls.filter((p) => prete(fiche(p.id))); $('
 $('surNon').onclick = () => { $('sur').hidden = true; };
 $('surOui').onclick = async () => {
   $('sur').hidden = true; const l = pls.filter((p) => prete(fiche(p.id))); let ok = 0; const non = [];
-  for (const p of l) { $('tout').disabled = true; $('tout').textContent = 'Envoi ' + (ok + non.length + 1) + ' / ' + l.length; try { await envoyer(p); ok++; tuile(p.id); } catch { non.push(p.nom); } await dodo(300); }
+  for (const p of l) { $('tout').disabled = true; $('tout').textContent = 'Envoi ' + (ok + non.length + 1) + ' / ' + l.length; try { await envoyer(p); ok++; tuile(p.id); } catch (e) { if (e.pause) { resume(); filtrer(); return avis(ok + (ok > 1 ? ' pochettes envoyées. ' : ' pochette envoyée. ') + e.message + ' Touche alors « Tout envoyer » pour la suite.'); } non.push(p.nom); } await dodo(1000); }
   resume(); filtrer(); avis(ok + (ok > 1 ? ' pochettes envoyées.' : ' pochette envoyée.') + (non.length ? ' À revoir une par une : ' + non.join(', ') : ''));
 };
 
 /* ================= Démarrage ================= */
-async function demarrer() {
-  montrer('liste');
-  try {
-    const moi = (await api('GET', '/me')).id, l = [];
-    for (let u = '/me/playlists?limit=50'; u;) { const r = await api('GET', u); for (const p of r.items || []) if (p && p.owner && p.owner.id === moi) l.push({ id: p.id, nom: p.name, image: p.images && p.images[0] ? p.images[0].url : null }); u = r.next; }
-    toutes = l; for (const p of toutes) { const f = fiche(p.id), d = DEJA[cle(p.nom)]; if (d && !f.manuel && f.genre && f.genre !== d) f.genre = undefined; if (f.genre === null && !f.manuel && Date.now() - (f.vu || 0) > 6048e5) f.genre = undefined; if (f.artiste && f.regle !== 6 && !d) { f.artiste = !!f.qui && memeNom(p.nom, f.qui.nom); f.regle = 6; } if (f.vide || f.nomVu !== p.nom) f.artiste = undefined; } // un genre introuvable est recherché de nouveau après une semaine
-    pls = toutes.filter((p) => estArtiste(p.id)); aTrier = toutes.filter((p) => fiche(p.id).artiste === undefined && fiche(p.id).choix === undefined); attente = pls.filter((p) => fiche(p.id).genre === undefined); resume(); ecartees(); await Promise.all(['800 40px Archivo', '800 40px Figtree'].map((p) => document.fonts.load(p, 'Aé'))).catch(() => {}); await mur(); fileGenres();
-  } catch (e) { if (lire('jeton')) $('etat').textContent = 'Lecture impossible : ' + e.message; }
+async function lireListe() {
+  let moi = lire('moi'); if (!moi) { moi = (await api('GET', '/me')).id; garder('moi', moi); } const l = [];
+  for (let u = '/me/playlists?limit=50'; u;) { const r = await api('GET', u); for (const p of r.items || []) if (p && p.owner && p.owner.id === moi) l.push({ id: p.id, nom: p.name, image: p.images && p.images[0] ? p.images[0].url : null }); u = r.next; }
+  garder('liste', { quand: Date.now(), l }); return l;
 }
+async function installer(l) {
+  toutes = l;
+  for (const p of toutes) {
+    const f = fiche(p.id), d = DEJA[cle(p.nom)]; if (d && !f.manuel && f.genre && f.genre !== d) f.genre = undefined;
+    if (f.genre === null && !f.manuel && Date.now() - (f.vu || 0) > 6048e5) f.genre = undefined; // un genre introuvable est recherché de nouveau après une semaine
+    if (f.artiste && f.regle !== 6 && !d) { f.artiste = !!f.qui && memeNom(p.nom, f.qui.nom); f.regle = 6; }
+    if (f.nomVu !== p.nom || (f.vide && Date.now() - (f.triee || 0) > 864e5)) f.artiste = undefined;
+  }
+  pls = toutes.filter((p) => estArtiste(p.id)); aTrier = toutes.filter((p) => fiche(p.id).artiste === undefined && fiche(p.id).choix === undefined); attente = pls.filter((p) => fiche(p.id).genre === undefined);
+  resume(); ecartees(); await Promise.all(['800 40px Archivo', '800 40px Figtree'].map((p) => document.fonts.load(p, 'Aé'))).catch(() => {}); await mur(); fileGenres();
+}
+async function demarrer(relire) {
+  montrer('liste'); const g = lire('liste'); $('relire').disabled = true;
+  try {
+    if (g && !relire && !toutes.length) await installer(g.l); // affichage immédiat, même si Spotify refuse
+    if (!g || relire || Date.now() - g.quand > 432e5) await installer(await lireListe()); // relue deux fois par jour au plus, ou à la demande
+  } catch (e) { if (lire('jeton')) { if (toutes.length) avis(e.message); else { $('etat').textContent = e.pause ? e.message + ' L’appli reprendra toute seule si tu la laisses ouverte.' : 'Lecture impossible : ' + e.message; } if (e.pause) reprendrePlusTard(); } }
+  $('relire').disabled = false;
+}
+$('relire').onclick = () => { scrollTo(0, 0); demarrer(true); };
 (async () => {
   navigator.storage?.persist?.().catch(() => {});
   const q = new URLSearchParams(location.search);
