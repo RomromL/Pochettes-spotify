@@ -56,6 +56,7 @@ main{padding-top:calc(env(safe-area-inset-top) + 18px);padding-bottom:calc(env(s
 .tete{display:flex;align-items:center;gap:10px}
 .tete h2{flex:1;overflow-wrap:anywhere}
 .tete button{background:none;padding:10px 0;font-weight:500}
+#grandAct,#mur img{display:block;width:100%;aspect-ratio:1;object-fit:cover;background:var(--puits)}
 .scene{position:relative;width:min(100%,46vh,420px);min-width:240px;margin:auto}
 .infos{display:flex;gap:14px;align-items:flex-start}#gInfo{flex:1}
 #avant{flex:none;width:72px;text-align:center;font-size:13px;color:var(--doux)}
@@ -101,22 +102,23 @@ code{display:block;background:var(--puits);padding:12px;border-radius:4px;font:1
     <h1>Pochettes</h1>
     <p id="etat" class="doux" role="status">Lecture de tes playlists…</p>
     <input id="filtre" type="search" placeholder="Chercher une playlist" aria-label="Chercher une playlist">
-    <div class="seg" id="tri"><button type="button" data-t="toutes">Toutes</button><button type="button" data-t="verifier">À vérifier</button><button type="button" data-t="pretes">Prêtes</button><button type="button" data-t="faites">Envoyées</button></div>
+    <div class="seg" id="tri"><button type="button" data-t="afaire">À faire</button><button type="button" data-t="pretes">Prêtes</button><button type="button" data-t="faites">Faites</button><button type="button" data-t="toutes">Toutes</button></div>
     <div class="deux"><span class="b">Ajouter des logos<input id="lot" type="file" accept="image/*" multiple aria-label="Ajouter des logos"></span><button id="tout" type="button" disabled>Tout envoyer</button></div>
     <div id="sur" class="pile" hidden><p id="surT"></p><div class="deux"><button id="surNon" type="button">Annuler</button><button id="surOui" class="fort" type="button">Remplacer</button></div></div>
     <div id="mur"></div>
-    <p id="vide" class="doux" hidden>Aucune playlist ici.</p>
+    <p id="vide" class="doux" hidden>Rien ici pour l'instant.</p>
     <details id="dEcart" hidden><summary id="ecartT"></summary><p class="doux">L'appli n'y touche pas. Une playlist n'est gardée que si son nom est exactement celui d'un artiste.</p><div id="ecart"></div></details>
     <button id="relire" type="button" style="margin-top:20px">Relire mes playlists Spotify</button>
     <button id="quitter" type="button">Se déconnecter</button>
-    <p class="doux">Version 7</p>
+    <p class="doux">Version 8</p>
   </section>
 </main>
 
 <div id="fiche" role="dialog" aria-modal="true" aria-labelledby="nom" hidden>
   <div class="corps">
     <div class="tete"><h2 id="nom"></h2><button id="fermer" type="button">Fermer</button></div>
-    <div class="scene"><canvas id="grand" width="900" height="900"></canvas></div>
+    <div class="seg" id="vue"><button type="button" data-v="actuelle">Actuelle</button><button type="button" data-v="nouvelle">Nouvelle</button></div>
+    <div class="scene"><canvas id="grand" width="900" height="900"></canvas><img id="grandAct" alt="Ta pochette actuelle sur Spotify" referrerpolicy="no-referrer" hidden></div>
     <div class="infos"><div id="gInfo"><b id="gNom"></b><p id="gSource" class="doux"></p></div><div id="avant"><img alt="Pochette actuelle sur Spotify" referrerpolicy="no-referrer"><span>Actuelle</span></div></div>
     <div id="autres" class="choix"></div>
     <div class="deux"><span class="b"><span id="logoT">Choisir le logo</span><input id="logo" type="file" accept="image/*" aria-label="Choisir le logo"></span><button id="coller" type="button">Coller le logo</button></div>
@@ -366,14 +368,19 @@ async function peindre(cv, id, S) {
 function enJpeg(cv) { for (let q = .94; q > .3; q -= .07) { const s = cv.toDataURL('image/jpeg', q).split(',')[1]; if (s.length <= 250000) return s; } throw new Error('Image trop lourde pour Spotify.'); }
 
 /* ================= Playlists et genres ================= */
-let pls = [], fiches = lire('fiches', {}), ouverte = null, tri = 'toutes';
+let pls = [], fiches = lire('fiches', {}), ouverte = null, tri = 'afaire';
 const NEUVE = { size: 72, y: 50, tint: 'auto', bg: 'aucun', logo: 0, texte: '', alt: [] };
 const fiche = (id) => fiches[id] ||= { ...NEUVE };
 let tF; const sauver = () => { clearTimeout(tF); tF = setTimeout(() => garder('fiches', fiches), 200); };
 addEventListener('pagehide', () => garder('fiches', fiches));
 /* Empreinte de ce qui est dessiné : sait si la pochette a changé depuis l'envoi */
 const marque = (f) => JSON.stringify([f.genre, f.logo, f.size, f.y, f.tint, f.bg, f.texte].concat(f.logo && (f.inv || (f.tol ?? 30) !== 30) ? [!!f.inv, f.tol ?? 30] : []).concat(f.nomCol || 'auto', f.nomTxt || ''));
-const faite = (f) => !!f.envoi && f.envoi === marque(f), prete = (f) => !!f.genre && !!f.logo && !faite(f);
+const faite = (f) => !!f.envoi && f.envoi === marque(f);
+/* Pochette mise à la main dans Spotify (ni mosaïque automatique, ni pochette d'album) : on la garde et on la montre,
+   tant que rien n'a été commencé ici ou que « Nouvelle » n'est pas choisi. */
+const aMoi = (p) => !!p.image && !/mosaic|ab67616d/.test(p.image);
+const actuelle = (f) => !!f.perso && !faite(f) && (f.vue ? f.vue === 'actuelle' : !f.logo && !f.manuel && !f.envoi);
+const prete = (f) => !!f.genre && !!f.logo && !faite(f) && !actuelle(f), finie = (f) => faite(f) || actuelle(f);
 
 let tourMB = Promise.resolve();
 function mb(chemin) { // MusicBrainz : une demande par seconde au plus
@@ -406,11 +413,19 @@ function memeNom(liste, artiste) { // tolère emojis, accents, espaces et une fa
   const x = motsDe(liste), y = motsDe(artiste), a = x.join(''), b = y.join(''); if (!a || !b) return false; if (a === b) return true;
   return x.length === y.length && chiffres(a) === chiffres(b) && a.length > 4 && Math.abs(a.length - b.length) <= 1 && ecart(a, b) <= (a.length > 7 ? 2 : 1);
 }
+const COMPOSE = /\s[-–—|/+]\s/; // « Slipknot - Laurence »
 const estArtiste = (id) => { const f = fiche(id); return f.choix ?? f.artiste === true; };
+/* Déjà faite et pas encore lue : montrée dans « Faites », sans aucune demande à Spotify ni à MusicBrainz */
+const auRepos = (p) => { const f = fiche(p.id); return actuelle(f) && f.artiste === undefined && f.choix === undefined && !COMPOSE.test(p.nom); };
+function demander(p) { // on veut la refaire : vérifier l'artiste, puis chercher le genre
+  const f = fiche(p.id); if (p.enCours || actuelle(f)) return;
+  if (f.artiste === undefined && f.choix === undefined) { if (!aTrier.includes(p)) aTrier.unshift(p); } else if (f.genre === undefined && estArtiste(p.id)) { if (!attente.includes(p)) attente.unshift(p); } else return;
+  resume(); fileGenres();
+}
 async function trier(p) {
   const f = fiche(p.id), c = cle(p.nom); f.nomVu = p.nom; f.vide = false; f.triee = Date.now();
   if (DEJA[c]) { f.artiste = true; return false; }
-  if (/\s[-–—|/+]\s/.test(p.nom)) { f.artiste = false; f.regle = 6; return false; } // « Slipknot - Laurence »
+  if (COMPOSE.test(p.nom)) { f.artiste = false; f.regle = 6; return false; }
   const r = await api('GET', '/playlists/' + p.id + '/items?limit=50&fields=' + encodeURIComponent('items(item(artists(id,name)))')), titres = ((r && r.items) || []).map((x) => x.item && x.item.artists).filter((a) => a && a.length), n = new Map();
   for (const l of titres) for (const a of l) { const v = n.get(a.id) || { id: a.id, nom: a.name, n: 0 }; v.n++; n.set(a.id, v); }
   const l = [...n.values()].sort((a, b) => b.n - a.n), part = (x) => x.n / titres.length;
@@ -432,26 +447,30 @@ async function fileGenres() { // un tri (Spotify), puis un genre (MusicBrainz), 
     if (document.hidden) { await dodo(1500); continue; }
     for (const tri1 of [true, false]) {
       const file = tri1 ? aTrier : attente; if (!file.length || (tri1 && (enPause() || (attente[0] && attente[0].id === ouverte)))) continue;
-      if (tri1) await dodo(Math.max(0, lu + 1500 - Date.now())); const p = file.shift();
+      if (tri1) await dodo(Math.max(0, lu + 1500 - Date.now())); const p = file.shift(); p.enCours = true;
       try {
-        if (tri1) { if (await trier(p)) lu = Date.now(); if (estArtiste(p.id)) admettre(p); else ecartees(); }
+        if (tri1) { if (await trier(p)) lu = Date.now(); if (estArtiste(p.id)) admettre(p); else refuser(p); }
         else if (estArtiste(p.id)) { await chercher(p); await tuile(p.id); if (ouverte === p.id) dessinerFiche(); }
         rates = 0; sauver();
       } catch (e) {
+        p.enCours = false;
         if (!lire('jeton')) { tourne = false; return; }
         if (e.pause) file.unshift(p);
         else { const k = tri1 ? 'essaisTri' : 'essais'; p[k] = (p[k] || 0) + 1; if (p[k] < 3) file.push(p); if (++rates > 5) { $('etat').textContent = 'Recherche interrompue : ' + e.message + ' Rouvre l’appli pour reprendre.'; tourne = false; return; } await dodo(2500); }
       }
-      resume();
+      p.enCours = false; resume();
     }
   }
   tourne = false; resume(); ecartees(); if (aTrier.length) reprendrePlusTard();
 }
 /* Ajoute une playlist à la grille, à sa place dans l'ordre de Spotify */
 function admettre(p) {
-  if (pls.includes(p)) return; const rang = (x) => toutes.indexOf(x), i = pls.findIndex((x) => rang(x) > rang(p)), suivante = i < 0 ? null : boites.get(pls[i].id);
-  pls.splice(i < 0 ? pls.length : i, 0, p); $('mur').insertBefore(boite(p), suivante); filtrer(); tuile(p.id); if (fiche(p.id).genre === undefined && !attente.includes(p)) attente.push(p);
+  const f = fiche(p.id);
+  if (!pls.includes(p)) { const rang = (x) => toutes.indexOf(x), i = pls.findIndex((x) => rang(x) > rang(p)), suivante = i < 0 ? null : boites.get(pls[i].id); pls.splice(i < 0 ? pls.length : i, 0, p); $('mur').insertBefore(boite(p), suivante); filtrer(); tuile(p.id); }
+  if (f.genre === undefined && !actuelle(f) && !attente.includes(p)) attente.push(p); if (ouverte === p.id) dessinerFiche();
 }
+function retirer(p) { if (ouverte === p.id) $('fermer').click(); pls = pls.filter((x) => x !== p); attente = attente.filter((x) => x !== p); if (boites.has(p.id)) { boites.get(p.id).remove(); boites.delete(p.id); } filtrer(); ecartees(); resume(); }
+function refuser(p) { const montree = pls.includes(p); retirer(p); if (montree) avis(p.nom + ' ne porte pas seulement un nom d’artiste. Tu peux l’ajouter depuis « Playlists écartées ».'); }
 function ecartees() {
   const l = toutes.filter((p) => !pls.includes(p) && !aTrier.includes(p)); $('dEcart').hidden = !l.length; $('ecartT').textContent = 'Playlists écartées (' + l.length + ')';
   $('ecart').replaceChildren(...l.map((p) => {
@@ -461,21 +480,25 @@ function ecartees() {
   }));
 }
 function resume() {
-  const m = aTrier.length, n = pls.filter((p) => fiche(p.id).genre === undefined).length, q = pls.filter((p) => fiche(p.id).genre === null).length, r = pls.filter((p) => prete(fiche(p.id))).length;
-  $('etat').textContent = pls.length + (pls.length > 1 ? ' playlists d’artistes. ' : ' playlist d’artiste. ') + (m ? (enPause() ? erreurPause().message + ' Encore ' + m + ' à trier.' : 'Tri en cours : encore ' + m + '.') : n ? 'Recherche du genre : encore ' + n + '.' : q ? 'Genre à choisir pour ' + q + '.' : pls.length ? 'Tous les genres sont trouvés.' : '');
+  const m = aTrier.length, n = pls.filter((p) => fiche(p.id).genre === undefined && !finie(fiche(p.id))).length, q = pls.filter((p) => fiche(p.id).genre === null && !finie(fiche(p.id))).length, d = pls.filter((p) => finie(fiche(p.id))).length, r = pls.filter((p) => prete(fiche(p.id))).length;
+  const k = pls.length - d; $('etat').textContent = (k ? k + (k > 1 ? ' pochettes' : ' pochette') + ' à faire' : 'Aucune pochette à faire') + (d ? ', ' + d + (d > 1 ? ' déjà faites. ' : ' déjà faite. ') : '. ') + (m ? (enPause() ? erreurPause().message + ' Encore ' + m + ' à trier.' : 'Tri en cours : encore ' + m + '.') : n ? 'Recherche du genre : encore ' + n + '.' : q ? 'Genre à choisir pour ' + q + '.' : k ? 'Tous les genres sont trouvés.' : '');
   $('tout').disabled = !r; $('tout').textContent = r ? 'Tout envoyer (' + r + ')' : 'Tout envoyer';
 }
 
 /* ================= Liste ================= */
 const boites = new Map();
-async function tuile(id) { const b = boites.get(id); if (!b) return; const f = fiche(id); b.lastChild.textContent = (f.genre ? G[f.genre][0] : f.genre === null ? 'Genre à choisir' : 'Recherche…') + (faite(f) ? ' · envoyée' : f.logo ? ' · logo' : ''); await peindre(b.firstChild, id, 260).catch(() => {}); }
+async function tuile(id) {
+  const b = boites.get(id); if (!b) return; const f = fiche(id), p = pls.find((x) => x.id === id), c = b.firstChild, i = c.nextSibling, act = actuelle(f) && !!p;
+  b.lastChild.textContent = act ? (f.genre ? G[f.genre][0] + ' · ' : '') + 'déjà faite' : (f.genre ? G[f.genre][0] : f.genre === null ? 'Genre à choisir' : 'Recherche…') + (faite(f) ? ' · envoyée' : f.logo ? ' · logo' : '');
+  if (act && i.dataset.rate !== p.image) { if (i.src !== p.image) i.src = p.image; i.hidden = false; c.hidden = true; } else { i.hidden = true; c.hidden = false; await peindre(c, id, 260).catch(() => {}); }
+}
 function filtrer() {
   const q = simple($('filtre').value); let n = 0;
-  for (const p of pls) { const f = fiche(p.id), ok = (!q || simple(p.nom).includes(q)) && (tri === 'toutes' || (tri === 'verifier' ? f.genre === null : tri === 'pretes' ? prete(f) : faite(f))); boites.get(p.id).hidden = !ok; if (ok) n++; }
+  for (const p of pls) { const f = fiche(p.id), ok = (!q || simple(p.nom).includes(q)) && (tri === 'toutes' || (tri === 'afaire' ? !finie(f) && !prete(f) : tri === 'pretes' ? prete(f) : finie(f))); boites.get(p.id).hidden = !ok; if (ok) n++; }
   $('vide').hidden = n > 0; document.querySelectorAll('#tri button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.t === tri));
 }
 $('filtre').oninput = filtrer; $('tri').onclick = (e) => { const b = e.target.closest('button'); if (b) { tri = b.dataset.t; filtrer(); } };
-function boite(p) { const b = document.createElement('button'), c = document.createElement('canvas'), n = document.createElement('b'), s = document.createElement('small'); b.type = 'button'; c.width = c.height = 10; n.textContent = p.nom; b.append(c, n, s); b.onclick = () => ouvrir(p.id); boites.set(p.id, b); return b; }
+function boite(p) { const b = document.createElement('button'), c = document.createElement('canvas'), n = document.createElement('b'), s = document.createElement('small'), i = document.createElement('img'); b.type = 'button'; c.width = c.height = 10; n.textContent = p.nom; i.alt = ''; i.hidden = true; i.loading = 'lazy'; i.referrerPolicy = 'no-referrer'; i.onerror = () => { i.dataset.rate = p.image; tuile(p.id); }; b.append(c, i, n, s); b.onclick = () => ouvrir(p.id); boites.set(p.id, b); return b; }
 async function mur() { boites.clear(); $('mur').replaceChildren(...pls.map(boite)); filtrer(); for (const p of [...pls]) await tuile(p.id); }
 
 /* ================= Fiche ================= */
@@ -485,33 +508,36 @@ const segment = (id, l) => { $(id).append(...l.map(([v, t]) => { const b = docum
 segment('tint', [['auto', 'Auto'], ['blanc', 'Blanc'], ['noir', 'Noir'], ['origine', 'Origine']]); segment('bg', [['aucun', 'Non'], ['noir', 'Noir'], ['blanc', 'Blanc'], ['couleur', 'Couleur']]); segment('nomCol', [['auto', 'Auto'], ['blanc', 'Blanc'], ['noir', 'Noir'], ['aucun', 'Masqué']]);
 const pl = () => pls.find((p) => p.id === ouverte);
 function ouvrir(id) {
-  ouverte = id; const p = pl(), f = fiche(id); $('nom').textContent = p.nom; $('avant').hidden = !p.image; if (p.image) $('avant').firstChild.src = p.image; $('dGenre').open = f.genre === null; $('dReg').open = false;
+  ouverte = id; const p = pl(), f = fiche(id); $('nom').textContent = p.nom; if (p.image) $('avant').firstChild.src = $('grandAct').src = p.image; $('dGenre').open = f.genre === null && !actuelle(f); $('dReg').open = false;
   $('fiche').hidden = false; $('fiche').scrollTop = 0; document.body.style.overflow = 'hidden'; const i = attente.indexOf(p); if (i > 0) attente.unshift(...attente.splice(i, 1)); dessinerFiche(); $('fermer').focus({ preventScroll: true });
 }
 $('fermer').onclick = () => { const id = ouverte; ouverte = null; $('fiche').hidden = true; document.body.style.overflow = ''; tuile(id); filtrer(); resume(); };
-$('ecarter').onclick = () => { const p = pl(); fiche(p.id).choix = false; sauver(); $('fermer').click(); pls = pls.filter((x) => x !== p); attente = attente.filter((x) => x !== p); boites.get(p.id).remove(); boites.delete(p.id); filtrer(); ecartees(); resume(); avis(p.nom + ' est écartée. Tu peux la remettre en bas de la liste.'); };
+$('ecarter').onclick = () => { const p = pl(); fiche(p.id).choix = false; sauver(); retirer(p); avis(p.nom + ' est écartée. Tu peux la remettre en bas de la liste.'); };
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('fiche').hidden) $('fermer').click(); });
 function dessinerFiche() {
-  const id = ouverte, f = fiche(id); $('gNom').textContent = f.genre ? G[f.genre][0] : f.genre === null ? 'Genre à choisir' : 'Recherche du genre…'; $('gSource').textContent = f.manuel ? 'Choisi par toi' : f.source || '';
+  const id = ouverte, f = fiche(id); if (!actuelle(f)) demander(pl()); $('gNom').textContent = f.genre ? G[f.genre][0] : f.genre === null ? 'Genre à choisir' : actuelle(f) ? 'Déjà faite' : 'Recherche du genre…'; $('gSource').textContent = f.manuel ? 'Choisi par toi' : f.source || (actuelle(f) ? 'Touche « Nouvelle » pour en proposer une autre.' : '');
   $('autres').replaceChildren(...(f.alt || []).filter((g) => g !== f.genre).map(bouton)); document.querySelectorAll('#genres button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.g === f.genre));
   $('logoT').textContent = f.logo ? 'Changer le logo' : 'Choisir le logo'; $('siLogo').hidden = $('siLogo2').hidden = !f.logo; $('nomTxt').value = f.nomTxt || ''; $('nomTxt').placeholder = nomDe(id); $('inverser').setAttribute('aria-pressed', !!f.inv); $('siTol').hidden = f.bg === 'aucun'; $('tol').value = f.tol ?? 30; $('siTexte').hidden = !!f.logo; $('texte').value = f.texte; $('texte').placeholder = f.genre ? G[f.genre][1].replace('\n', ' ') : ''; $('size').value = f.size; $('y').value = f.y;
   for (const k of ['tint', 'bg', 'nomCol']) document.querySelectorAll('#' + k + ' button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === (f[k] || 'auto')));
-  $('envoyer').disabled = !f.genre || envoiEnCours; $('envoyer').textContent = envoiEnCours ? 'Envoi…' : faite(f) ? 'Envoyer de nouveau' : 'Mettre cette pochette'; $('remettre').hidden = !f.ancienne; rendu();
+  const act = actuelle(f), im = pl().image; $('vue').hidden = !f.perso || faite(f); document.querySelectorAll('#vue button').forEach((b) => b.setAttribute('aria-pressed', (b.dataset.v === 'actuelle') === act)); $('grandAct').hidden = !act; $('grand').hidden = act; $('avant').hidden = !im || act || faite(f);
+  $('envoyer').disabled = !f.genre || envoiEnCours || act; $('envoyer').textContent = envoiEnCours ? 'Envoi…' : act ? 'Déjà sur Spotify' : faite(f) ? 'Envoyer de nouveau' : 'Mettre cette pochette'; $('remettre').hidden = !f.ancienne; rendu();
 }
 let peint = false, encore = false; // un seul dessin à la fois pendant qu'on fait glisser un curseur
 async function rendu() { if (peint) { encore = true; return; } peint = true; do { encore = false; if (ouverte) await peindre($('grand'), ouverte, 900).catch((e) => avis(e.message)); } while (encore); peint = false; }
-const change = () => { sauver(); dessinerFiche(); };
+const change = () => { fiche(ouverte).vue = 'nouvelle'; sauver(); dessinerFiche(); };
+$('vue').onclick = (e) => { const b = e.target.closest('button'); if (b) { fiche(ouverte).vue = b.dataset.v; sauver(); dessinerFiche(); } };
+const toucher = () => { if (actuelle(fiche(ouverte))) change(); else { sauver(); rendu(); } };
 for (const z of ['autres', 'genres']) $(z).onclick = (e) => { const b = e.target.closest('button'); if (!b) return; const f = fiche(ouverte); if (f.genre && f.genre !== b.dataset.g) f.alt = [f.genre, ...(f.alt || []).filter((g) => g !== b.dataset.g && g !== f.genre)].slice(0, 4); f.genre = b.dataset.g; f.manuel = true; $('dGenre').open = false; change(); $('fiche').scrollTo({ top: 0 }); };
 $('inverser').onclick = () => { const f = fiche(ouverte); f.inv = !f.inv; change(); };
-for (const k of ['size', 'y', 'tol']) $(k).oninput = (e) => { fiche(ouverte)[k] = +e.target.value; sauver(); rendu(); };
-for (const k of ['texte', 'nomTxt']) $(k).oninput = (e) => { fiche(ouverte)[k] = e.target.value; sauver(); rendu(); };
-async function mettreLogo(id, fichier) { const c = await reduire(fichier), f = fiche(id); await poser('logos', id, c.toDataURL('image/png')); Object.assign(f, regarder(c), { logo: Date.now(), inv: false, tol: 30 }); cache = { id: null, c: null }; sauver(); }
+for (const k of ['size', 'y', 'tol']) $(k).oninput = (e) => { fiche(ouverte)[k] = +e.target.value; toucher(); };
+for (const k of ['texte', 'nomTxt']) $(k).oninput = (e) => { fiche(ouverte)[k] = e.target.value; toucher(); };
+async function mettreLogo(id, fichier) { const c = await reduire(fichier), f = fiche(id); await poser('logos', id, c.toDataURL('image/png')); Object.assign(f, regarder(c), { logo: Date.now(), inv: false, tol: 30 , vue: 'nouvelle' }); cache = { id: null, c: null }; sauver(); }
 $('logo').onchange = async (e) => { const f = e.target.files[0], id = ouverte; e.target.value = ''; if (!f) return; try { await mettreLogo(id, f); if (ouverte === id) dessinerFiche(); } catch (x) { avis(x.message); } };
 $('coller').onclick = async () => { const id = ouverte; try { for (const it of await navigator.clipboard.read()) { const t = it.types.find((k) => k.startsWith('image/')); if (t) { await mettreLogo(id, await it.getType(t)); if (ouverte === id) dessinerFiche(); return; } } avis('Pas d’image copiée. Copie d’abord ton logo.'); } catch { avis('Collage refusé ou impossible. Passe par « Choisir le logo ».'); } };
 $('retirer').onclick = async () => { const f = fiche(ouverte); await poser('logos', ouverte, null).catch(() => {}); f.logo = 0; cache = { id: null, c: null }; change(); };
 $('lot').onchange = async (e) => {
   const l = [...e.target.files]; e.target.value = ''; let ok = 0; const non = [];
-  for (const x of l) { const n = cle(x.name.replace(/\.[^.]+$/, '')), p = pls.filter((q) => cle(q.nom) && n.includes(cle(q.nom))).sort((a, b) => cle(b.nom).length - cle(a.nom).length)[0]; if (!p) { non.push(x.name); continue; } try { await mettreLogo(p.id, x); await tuile(p.id); ok++; } catch { non.push(x.name); } }
+  for (const x of l) { const n = cle(x.name.replace(/\.[^.]+$/, '')), p = pls.filter((q) => cle(q.nom) && n.includes(cle(q.nom))).sort((a, b) => cle(b.nom).length - cle(a.nom).length)[0]; if (!p) { non.push(x.name); continue; } try { await mettreLogo(p.id, x); await tuile(p.id); demander(p); ok++; } catch { non.push(x.name); } }
   resume(); filtrer(); avis(ok + (ok > 1 ? ' logos placés.' : ' logo placé.') + (non.length ? ' Sans playlist de ce nom : ' + non.join(', ') : ''));
 };
 
@@ -524,10 +550,10 @@ async function envoyer(p) {
     try { const r = await fetch(p.image, { referrerPolicy: 'no-referrer' }); if (!r.ok) throw 0; const o = await reduire(await r.blob()); await poser('avant', p.id, enJpeg(o)); f.ancienne = true; } catch { gardee = false; }
   }
   if (!gardee && !f.sansCopie) { f.sansCopie = true; throw new Error('Je n’ai pas pu garder une copie de l’ancienne pochette. Touche encore pour la remplacer quand même.'); }
-  await api('PUT', '/playlists/' + p.id + '/images', j); f.envoi = m; sauver();
+  await api('PUT', '/playlists/' + p.id + '/images', j); f.envoi = m; f.vue = 'nouvelle'; sauver();
 }
 $('envoyer').onclick = async () => { const p = pl(); envoiEnCours = true; dessinerFiche(); try { await envoyer(p); avis('Pochette envoyée. Spotify peut mettre quelques minutes à l’afficher.'); } catch (e) { avis(e.message); } envoiEnCours = false; if (ouverte) dessinerFiche(); tuile(p.id); resume(); };
-$('remettre').onclick = async () => { const p = pl(), f = fiche(p.id); $('remettre').disabled = true; try { const j = await prendre('avant', p.id); if (!j) throw new Error('Copie introuvable.'); await api('PUT', '/playlists/' + p.id + '/images', j); f.envoi = null; sauver(); avis('Ancienne pochette remise.'); } catch (e) { avis(e.message); } $('remettre').disabled = false; dessinerFiche(); };
+$('remettre').onclick = async () => { const p = pl(), f = fiche(p.id); $('remettre').disabled = true; try { const j = await prendre('avant', p.id); if (!j) throw new Error('Copie introuvable.'); await api('PUT', '/playlists/' + p.id + '/images', j); f.envoi = null; if (f.perso) f.vue = 'actuelle'; p.image = 'data:image/jpeg;base64,' + j; $('grandAct').src = $('avant').firstChild.src = p.image; sauver(); avis('Ancienne pochette remise.'); } catch (e) { avis(e.message); } $('remettre').disabled = false; dessinerFiche(); };
 $('tout').onclick = () => { const l = pls.filter((p) => prete(fiche(p.id))); $('surT').textContent = 'Remplacer la pochette de : ' + l.map((p) => p.nom).join(', ') + ' ?'; $('sur').hidden = false; };
 $('surNon').onclick = () => { $('sur').hidden = true; };
 $('surOui').onclick = async () => {
@@ -545,12 +571,12 @@ async function lireListe() {
 async function installer(l) {
   toutes = l;
   for (const p of toutes) {
-    const f = fiche(p.id), d = DEJA[cle(p.nom)]; if (d && !f.manuel && f.genre && f.genre !== d) f.genre = undefined;
+    const f = fiche(p.id), d = DEJA[cle(p.nom)]; f.perso = aMoi(p); if (d && !f.manuel && f.genre && f.genre !== d) f.genre = undefined;
     if (f.genre === null && !f.manuel && Date.now() - (f.vu || 0) > 6048e5) f.genre = undefined; // un genre introuvable est recherché de nouveau après une semaine
     if (f.artiste && f.regle !== 6 && !d) { f.artiste = !!f.qui && memeNom(p.nom, f.qui.nom); f.regle = 6; }
     if (f.nomVu !== p.nom || (f.vide && Date.now() - (f.triee || 0) > 864e5)) f.artiste = undefined;
   }
-  pls = toutes.filter((p) => estArtiste(p.id)); aTrier = toutes.filter((p) => fiche(p.id).artiste === undefined && fiche(p.id).choix === undefined); attente = pls.filter((p) => fiche(p.id).genre === undefined);
+  pls = toutes.filter((p) => estArtiste(p.id) || auRepos(p)); aTrier = toutes.filter((p) => fiche(p.id).artiste === undefined && fiche(p.id).choix === undefined && !auRepos(p)); attente = pls.filter((p) => estArtiste(p.id) && fiche(p.id).genre === undefined && !actuelle(fiche(p.id)));
   resume(); ecartees(); await Promise.all(['800 40px Archivo', '800 40px Figtree'].map((p) => document.fonts.load(p, 'Aé'))).catch(() => {}); await mur(); fileGenres();
 }
 async function demarrer(relire) {
