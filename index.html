@@ -72,6 +72,8 @@ details[open] summary::after{content:"–"}
 #inverser[aria-pressed=true]{outline:2px solid var(--led)}
 details{border-top:1px solid var(--filet)}
 .f{display:grid;gap:5px;font-size:15px;font-weight:600}
+.pal{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:6px}
+.pal button{min-height:44px;padding:0;border:1px solid var(--filet)}.pal [aria-pressed=true]{outline:3px solid var(--encre);outline-offset:-1px}
 .pied{position:fixed;left:0;right:0;bottom:0;background:var(--fond);border-top:1px solid var(--filet);padding:12px 16px calc(env(safe-area-inset-bottom) + 12px)}
 .pied>div{max-width:728px;margin:auto;display:flex;gap:10px}.pied button{flex:1}
 #connexion{max-width:560px;margin:auto}
@@ -110,7 +112,7 @@ code{display:block;background:var(--puits);padding:12px;border-radius:4px;font:1
     <details id="dEcart" hidden><summary id="ecartT"></summary><p class="doux">L'appli n'y touche pas. Une playlist n'est gardée que si son nom est exactement celui d'un artiste.</p><div id="ecart"></div></details>
     <button id="relire" type="button" style="margin-top:20px">Relire mes playlists Spotify</button>
     <button id="quitter" type="button">Se déconnecter</button>
-    <p class="doux">Version 9</p>
+    <p class="doux">Version 10</p>
   </section>
 </main>
 
@@ -128,7 +130,16 @@ code{display:block;background:var(--puits);padding:12px;border-radius:4px;font:1
       <button id="inverser" type="button">Inverser noir / blanc</button>
     </div>
     <div class="f"><span>Nom du groupe, en bas à gauche</span><div class="seg" id="nomCol"></div></div>
-    <details id="dGenre"><summary>Choisir un autre genre</summary><div id="genres" class="choix" style="padding-bottom:14px"></div></details>
+    <details id="dGenre"><summary>Choisir un autre genre</summary><div id="genres" class="choix"></div><button id="creer" type="button" style="width:100%;margin:12px 0 14px">Créer un nouveau genre</button></details>
+    <details id="dPlus" hidden><summary>Modifier ce genre</summary><div class="pile" style="padding-bottom:14px">
+      <p id="plusN" class="doux"></p>
+      <button id="autreP" type="button">Proposer d'autres couleurs</button>
+      <label class="f" for="plusNom">Nom du genre<input id="plusNom" type="text" autocomplete="off"></label>
+      <div class="f"><span>Style</span><div class="seg" id="plusSt"></div></div>
+      <div class="f"><span>Couleur 1</span><div class="pal" id="plusA"></div></div>
+      <div class="f"><span>Couleur 2</span><div class="pal" id="plusB"></div></div>
+      <button id="plusSup" type="button">Supprimer ce genre</button>
+    </div></details>
     <details id="dReg"><summary>Régler le rendu</summary><div class="pile" style="padding-bottom:14px">
       <label class="f" for="nomTxt">Nom écrit<input id="nomTxt" type="text" autocomplete="off"></label>
       <div id="siLogo2" class="pile">
@@ -168,6 +179,26 @@ const G = {
   prog: ['Prog / djent', 'Prog /\ndjent', 'coins', P, CY, '#0d0a1a'], power: ['Power metal', 'Power\nmetal', 'rad', J, O],
   symph: ['Symphonique', 'Symphonique', 'rad', P, M], dark: ['Darkwave / post-punk', 'Darkwave /\npost-punk', 'rad', I, '#0a0a14']
 };
+const BASE = Object.keys(G);
+/* Genres ajoutés au référentiel : créés tout seuls quand un artiste n'entre dans aucun des 19, ou à la main. id : { nom, st, a, b, c, mots, rang } */
+let PLUS = lire('plus', {});
+const TONS = { rouge: R, orange: O, jaune: J, vert: V, cyan: CY, bleu: B, indigo: I, magenta: M, violet: P, rose: '#ff7aa8', corail: '#ff6f61', bordeaux: '#8a1233', brun: '#7a4322', sable: '#e6c48c', lime: '#b9f23c', turquoise: '#00b8a0', marine: '#12296b', lavande: '#b9a4ff', argent: '#b9c0cc', noir: '#08080a' };
+/* Genres courants hors référentiel : [motif, nom, teintes de la famille] */
+const CONNUS = [
+  [/hip hop|\brap\b|\btrap\b|grime|\bdrill\b/, 'Rap', ['sable', 'brun']], [/trip hop|downtempo/, 'Trip-hop', ['turquoise', 'marine']],
+  [/drum and bass|jungle|dubstep|breakbeat/, 'Drum and bass', ['lime', 'marine']], [/techno|house|trance|electro|\bedm\b|\bidm\b|hardstyle|gabber|digital hardcore|happy hardcore/, 'Électro', ['lime', 'argent']],
+  [/ambient|new age|drone/, 'Ambient', ['lavande', 'argent']], [/post rock|math rock/, 'Post-rock', ['lavande', 'marine']], [/jazz|swing|bebop/, 'Jazz', ['marine', 'sable']],
+  [/blues/, 'Blues', ['marine', 'argent']], [/soul|funk|r b|disco|motown/, 'Soul / funk', ['corail', 'brun']], [/reggae|\bdub\b|\bska\b|dancehall/, 'Reggae', ['vert', 'brun']],
+  [/screamo|\bemo\b/, 'Emo / screamo', ['rose', 'noir']], [/grunge/, 'Grunge', ['turquoise', 'brun']], [/classical|baroque|orchestral|choral|opera/, 'Classique', ['sable', 'argent']],
+  [/soundtrack|film score|video game music/, 'Bande originale', ['argent', 'marine']], [/chanson|variete/, 'Chanson', ['corail', 'sable']], [/country|americana|bluegrass/, 'Country', ['brun', 'sable']],
+  [/noise/, 'Noise', ['argent', 'noir']], [/punk/, 'Punk', ['rose', 'jaune']], [/alternative|indie/, 'Rock alternatif', ['turquoise', 'bordeaux']], [/\bpop\b/, 'Pop', ['rose', 'cyan']],
+  [/\brock\b/, 'Rock', ['bordeaux', 'corail']], [/^(metal|extreme metal)$/, 'Metal', ['argent', 'bordeaux']]
+];
+const VAGUES = new Set(['rock', 'metal', 'pop', 'electronic', 'alternative', 'alternative rock', 'indie', 'indie rock', 'extreme metal', 'pop rock']);
+const enLignes = (n) => { const m = n.split(' '); if (n.length < 12 || m.length < 2) return n; let k = 1, best = 99; for (let i = 1; i < m.length; i++) { const l = Math.max(m.slice(0, i).join(' ').length, m.slice(i).join(' ').length); if (l < best) { best = l; k = i; } } return m.slice(0, k).join(' ') + '\n' + m.slice(k).join(' '); };
+function poserPlus() { for (const k in G) if (!BASE.includes(k)) delete G[k]; for (const k in PLUS) { const g = PLUS[k]; G[k] = [g.nom, enLignes(g.nom), g.st, g.a, g.b, g.c]; } }
+poserPlus();
+
 /* Tes choix déjà faits, dans l'antisèche et sur tes pochettes actuelles : ils passent avant toute recherche */
 const DEJA = { persefone: 'prog', orbitculture: 'melo', betrayingthemartyrs: 'dcore', mentalcruelty: 'dcore', landmarks: 'mcore', belore: 'atmo', morgarten: 'folk', hexecutor: 'thrash', kanonenfieber: 'raw', devildriver: 'groove', darkways: 'dark', persephone: 'prog', venom: 'raw', darkthrone: 'raw', ibaraki: 'raw', finntroll: 'raw', lifelover: 'raw', farsot: 'raw', trivium: 'mcore', bringmethehorizon: 'dcore', palefaceswiss: 'dcore', slaughtertoprevail: 'dcore', hauntologist: 'post', deafheaven: 'post', fallinginreverse: 'nu', motorhead: 'heavy', inflames: 'melo', fleshgodapocalypse: 'melo' };
 
@@ -200,7 +231,8 @@ const regle = (t) => REGLES.find(([m]) => m.test(t));
 function classer(tags) {
   const pts = {};
   for (const [nom, n] of tags) {
-    const t = simple(nom), r = regle(t); if (!r || !r[1]) continue;
+    const t = simple(nom), plus = Object.keys(PLUS).find((k) => PLUS[k].mots.includes(t)); if (plus) { pts[plus] = (pts[plus] || 0) + Math.max(1, n) * (VAGUES.has(t) ? .6 : 1.6); continue; }
+    const r = regle(t); if (!r || !r[1]) continue;
     const poids = Math.max(1, n) * (LARGES.has(t) ? 1 : 1.4);
     pts[r[1]] = (pts[r[1]] || 0) + poids; if (r[2]) pts[r[2]] = (pts[r[2]] || 0) + poids * .3;
   }
@@ -209,6 +241,38 @@ function classer(tags) {
   const i = l.findIndex(([k, s]) => (PARENTS[k] || []).includes(l[0][0]) && s >= l[0][1] * .4);
   if (i > 0) l.unshift(...l.splice(i, 1));
   return l.slice(0, 4).map(([k]) => k);
+}
+
+/* ================= Nouveaux genres ================= */
+/* Aspect d'une recette, en couleurs perçues (OKLab), sur une grille de 5 x 5 */
+const lab = {}; function enLab(h) { return lab[h] ||= (() => { const [r, g, b] = [1, 3, 5].map((i) => { const v = parseInt(h.slice(i, i + 2), 16) / 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }), l = Math.cbrt(.4122 * r + .5363 * g + .0515 * b), m = Math.cbrt(.2119 * r + .6807 * g + .1074 * b), s = Math.cbrt(.0883 * r + .2817 * g + .63 * b); return [.2105 * l + .7936 * m - .0041 * s, 1.978 * l - 2.4286 * m + .4506 * s, .0259 * l + .7828 * m - .8087 * s]; })(); }
+function aspect([, , st, a, b, c]) {
+  const A = enLab(a), Z = enLab(b), F = enLab(c || '#000000'), o = [], mel = (x, y, t) => x.map((v, i) => v * (1 - t) + y[i] * t), borne = (v) => Math.min(1, Math.max(0, v));
+  for (let j = 0; j < 5; j++) for (let i = 0; i < 5; i++) { const x = (i + .5) / 5, y = (j + .5) / 5; o.push(...(st === 'uni' ? A : st === 'coins' ? mel(mel(F, Z, borne(1 - Math.hypot(1 - x, 1 - y) / .877)), A, borne(1 - Math.hypot(x, y) / .877)) : mel(A, Z, borne(st === 'ver' ? y : st === 'hor' ? x : Math.hypot(x - .5, y - .42) / .598)))); }
+  return o;
+}
+const loin = (u, v) => Math.sqrt(u.reduce((s, x, i) => s + (x - v[i]) ** 2, 0) / 25);
+/* Deux pochettes se ressemblent si leur image est proche, mais aussi si elles emploient les deux mêmes couleurs dans un autre sens */
+const ecartC = (x, y) => Math.hypot(...enLab(x).map((v, i) => v - enLab(y)[i]));
+const ecartG = (u, g, v, h) => .5 * loin(u, v) + .5 * Math.min(ecartC(g.a, h[3]) + ecartC(g.b, h[4]), ecartC(g.a, h[4]) + ecartC(g.b, h[3])) / 2;
+/* Recettes possibles, de la plus à la moins différente de tout ce qui existe ; les teintes de la famille sont favorisées */
+function recettes(teintes, sauf) {
+  const pris = Object.keys(G).filter((k) => k !== sauf).map((k) => [aspect(G[k]), G[k]]), l = [], noms = Object.keys(TONS);
+  for (const x of noms) for (const y of noms) {
+    if (x === y || x === 'noir' || Math.hypot(...enLab(TONS[x]).map((v, i) => v - enLab(TONS[y])[i])) < .16) continue;
+    for (const st of ['ver', 'hor', 'rad', 'coins']) { if (st === 'coins' && y === 'noir') continue; const g = { st, a: TONS[x], b: TONS[y], c: '#050507' }, u = aspect(['', '', st, g.a, g.b, g.c]); g.note = Math.min(...pris.map(([v, h]) => ecartG(u, g, v, h))) + (teintes.includes(x) ? .07 : 0) + (teintes.includes(y) ? .05 : 0) - (teintes.length && !teintes.includes(x) && !teintes.includes(y) ? .3 : 0); l.push(g); }
+  }
+  return l.sort((p, q) => q.note - p.note);
+}
+const teintesDe = (n) => (CONNUS.find((c) => c[1] === n || c[0].test(simple(n))) || [0, 0, []])[2];
+function garderPlus() { garder('plus', PLUS); for (const k in encres) delete encres[k]; poserPlus(); listerGenres(); }
+function creerGenre(id, nom, mots) { const g = recettes(teintesDe(nom))[0]; PLUS[id] = { nom, st: g.st, a: g.a, b: g.b, c: g.c, mots, rang: 0 }; garderPlus(); return id; }
+/* Aucun des 19 genres ne convient : trouver ou créer celui de l'artiste. Les étiquettes libres (pays, années…) ne comptent pas. */
+function nouveau(tags) {
+  const l = tags.map(([n, c, sur]) => { const t = simple(n), k = CONNUS.find((x) => x[0].test(t)); return { t, k, p: sur || k ? Math.max(1, c) * (VAGUES.has(t) ? .4 : 1) : 0 }; }).filter((x) => x.p && x.t).sort((a, b) => b.p - a.p)[0]; if (!l) return null;
+  const nom = l.k ? l.k[1] : l.t[0].toUpperCase() + l.t.slice(1), id = 'n-' + cle(nom), deja = PLUS[id] || PLUS[Object.keys(PLUS).find((k) => cle(PLUS[k].nom) === cle(nom))];
+  if (deja) { if (!deja.mots.includes(l.t)) { deja.mots.push(l.t); garderPlus(); } return Object.keys(PLUS).find((k) => PLUS[k] === deja); }
+  return creerGenre(id, nom, [l.t]);
 }
 
 /* ================= Connexion Spotify (PKCE) ================= */
@@ -371,10 +435,11 @@ function enJpeg(cv) { for (let q = .94; q > .3; q -= .07) { const s = cv.toDataU
 let pls = [], fiches = lire('fiches', {}), ouverte = null, tri = 'afaire';
 const NEUVE = { size: 72, y: 50, tint: 'auto', bg: 'aucun', logo: 0, texte: '', alt: [] };
 const fiche = (id) => fiches[id] ||= { ...NEUVE };
+for (const k in fiches) { const f = fiches[k]; if (f.genre && !G[f.genre]) f.genre = f.manuel = undefined; if (f.genre === null && !f.manuel && /Hors de ton référentiel/.test(f.source || '')) f.genre = undefined; if (f.alt) f.alt = f.alt.filter((g) => G[g]); } // hors référentiel : cherché de nouveau, pour proposer un nouveau genre
 let tF; const sauver = () => { clearTimeout(tF); tF = setTimeout(() => garder('fiches', fiches), 200); };
 addEventListener('pagehide', () => garder('fiches', fiches));
 /* Empreinte de ce qui est dessiné : sait si la pochette a changé depuis l'envoi */
-const marque = (f) => JSON.stringify([f.genre, f.logo, f.size, f.y, f.tint, f.bg, f.texte].concat(f.logo && (f.inv || (f.tol ?? 30) !== 30) ? [!!f.inv, f.tol ?? 30] : []).concat(f.nomCol || 'auto', f.nomTxt || ''));
+const marque = (f) => (PLUS[f.genre] ? PLUS[f.genre].st + PLUS[f.genre].a + PLUS[f.genre].b + PLUS[f.genre].nom : '') + JSON.stringify([f.genre, f.logo, f.size, f.y, f.tint, f.bg, f.texte].concat(f.logo && (f.inv || (f.tol ?? 30) !== 30) ? [!!f.inv, f.tol ?? 30] : []).concat(f.nomCol || 'auto', f.nomTxt || ''));
 const faite = (f) => !!f.envoi && f.envoi === marque(f);
 /* Pochette mise à la main dans Spotify (ni mosaïque automatique, ni pochette d'album) : on la garde et on la montre,
    tant que rien n'a été commencé ici ou que « Nouvelle » n'est pas choisi. */
@@ -399,13 +464,13 @@ function mb(chemin) { // MusicBrainz : une demande par seconde au plus ; s'il es
 async function wikidata(id) { // secours, d'après l'identifiant Spotify exact de l'artiste
   if (!/^[0-9A-Za-z]{22}$/.test(id || '')) return [];
   const q = 'SELECT DISTINCT ?l WHERE { ?a wdt:P1902 "' + id + '"; wdt:P136 ?g. ?g rdfs:label ?l. FILTER(lang(?l) = "en") }', ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 12000);
-  try { const x = await fetch('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(q), { signal: ctl.signal }); return x.ok ? (await x.json()).results.bindings.map((b) => [b.l.value, 1]) : []; } catch { return []; } finally { clearTimeout(t); }
+  try { const x = await fetch('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(q), { signal: ctl.signal }); return x.ok ? (await x.json()).results.bindings.map((b) => [b.l.value.replace(/ music$/, ''), 1, true]) : []; } catch { return []; } finally { clearTimeout(t); }
 }
-const tagsDe = (x) => { const m = {}; for (const g of (x.genres || []).concat(x.tags || [])) if (g.count > 0) m[g.name] = Math.max(m[g.name] || 0, g.count); return Object.entries(m).sort((a, b) => b[1] - a[1]); };
+const tagsDe = (x) => { const m = {}, sur = new Set((x.genres || []).map((g) => g.name)); for (const g of (x.genres || []).concat(x.tags || [])) if (g.count > 0) m[g.name] = Math.max(m[g.name] || 0, g.count); return Object.entries(m).sort((a, b) => b[1] - a[1]).map(([n, c]) => [n, c, sur.has(n)]); };
 async function tagsArtiste(a) {
   let t = [], refus = null; if (Date.now() < pauseMB) refus = Object.assign(new Error('MusicBrainz est saturé.'), { mb: true, deja: true }); // on ne le sollicite pas pendant sa pause
   else try { t = await tagsMB(a); } catch (e) { if (!e.mb) throw e; refus = e; }
-  if (!classer(t).length) { const w = await wikidata(a.id); if (classer(w).length) return w; if (refus) throw refus; }
+  if (!classer(t).length) { const w = await wikidata(a.id); if (classer(w).length || (w.length && !t.some((x) => x[2]))) return w; if (refus) throw refus; }
   return t;
 }
 async function tagsMB(a) {
@@ -454,8 +519,8 @@ async function trier(p) {
 async function chercher(p) {
   const f = fiche(p.id), c = cle(p.nom), fini = (genre, source, alt) => { if (f.manuel) return; Object.assign(f, { genre: genre || null, source, alt: alt || [], vu: Date.now() }); };
   if (DEJA[c]) return fini(DEJA[c], 'D’après tes pochettes actuelles');
-  const a = f.qui || { id: null, nom: sobre(p.nom) }, t = await tagsArtiste(a), k = classer(t), noms = t.slice(0, 4).map((x) => x[0]).join(', ');
-  if (k.length) fini(k[0], a.nom + ' : ' + noms, k.slice(1)); else fini(null, t.length ? a.nom + ' : ' + noms + '. Hors de ton référentiel, choisis le genre.' : 'Genre de ' + a.nom + ' introuvable : choisis-le.');
+  const a = f.qui || { id: null, nom: sobre(p.nom) }, t = await tagsArtiste(a), k = classer(t), noms = (f.tg = t.slice(0, 8)).slice(0, 4).map((x) => x[0]).join(', ');
+  if (k.length) fini(k[0], a.nom + ' : ' + noms, k.slice(1)); else { const g = f.manuel ? null : nouveau(t); fini(g, g ? 'Nouveau genre, couleurs proposées. ' + a.nom + ' : ' + noms : 'Genre de ' + a.nom + ' introuvable : choisis-le, ou crée-le.'); }
 }
 let aTrier = [], attente = [], tourne = false;
 /* Pendant une pause de MusicBrainz, seules avancent les playlists pour lesquelles Wikidata n'a pas encore été essayé */
@@ -525,20 +590,35 @@ async function mur() { boites.clear(); $('mur').replaceChildren(...pls.map(boite
 
 /* ================= Fiche ================= */
 const bouton = (g) => { const b = document.createElement('button'), c = document.createElement('canvas'); b.type = 'button'; b.dataset.g = g; c.width = c.height = 68; fond(c.getContext('2d'), 68, g); b.append(c, G[g][0]); return b; };
-$('genres').append(...Object.keys(G).map(bouton));
+function listerGenres() { $('genres').replaceChildren(...Object.keys(G).map(bouton)); if (ouverte) document.querySelectorAll('#genres button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.g === fiche(ouverte).genre)); }
+listerGenres();
 const segment = (id, l) => { $(id).append(...l.map(([v, t]) => { const b = document.createElement('button'); b.type = 'button'; b.dataset.v = v; b.textContent = t; return b; })); $(id).onclick = (e) => { const b = e.target.closest('button'); if (b) { e.preventDefault(); fiche(ouverte)[id] = b.dataset.v; change(); } }; };
 segment('tint', [['auto', 'Auto'], ['blanc', 'Blanc'], ['noir', 'Noir'], ['origine', 'Origine']]); segment('bg', [['aucun', 'Non'], ['noir', 'Noir'], ['blanc', 'Blanc'], ['couleur', 'Couleur']]); segment('nomCol', [['auto', 'Auto'], ['blanc', 'Blanc'], ['noir', 'Noir'], ['aucun', 'Masqué']]);
+const TN = Object.entries(TONS);
+for (const z of ['plusA', 'plusB']) { $(z).append(...TN.filter(([n]) => z === 'plusB' || n !== 'noir').map(([n, h]) => { const b = document.createElement('button'); b.type = 'button'; b.dataset.h = h; b.style.background = h; b.setAttribute('aria-label', n); return b; })); $(z).onclick = (e) => { const b = e.target.closest('button'); if (b) retoucher({ [z === 'plusA' ? 'a' : 'b']: b.dataset.h }); }; }
+$('plusSt').append(...[['ver', 'Vertical'], ['hor', 'Horizontal'], ['rad', 'Radial'], ['coins', 'Coins']].map(([v, t]) => { const b = document.createElement('button'); b.type = 'button'; b.dataset.v = v; b.textContent = t; return b; }));
+$('plusSt').onclick = (e) => { const b = e.target.closest('button'); if (b) retoucher({ st: b.dataset.v }); };
+const memeGenre = (id) => pls.filter((p) => fiche(p.id).genre === id);
+function retoucher(x) { const id = fiche(ouverte).genre; if (!PLUS[id]) return; Object.assign(PLUS[id], x); garderPlus(); dessinerFiche(); for (const p of memeGenre(id)) tuile(p.id); resume(); }
+$('autreP').onclick = () => { const id = fiche(ouverte).genre, g = PLUS[id], l = [], vus = []; for (const q of recettes(teintesDe(g.nom), id)) { const u = aspect(['', '', q.st, q.a, q.b, q.c]); if (vus.every(([v, h]) => ecartG(u, q, v, h) > .1)) { vus.push([u, ['', '', q.st, q.a, q.b, q.c]]); l.push(q); if (l.length === 12) break; } } g.rang = ((g.rang || 0) + 1) % l.length; const q = l[g.rang]; retoucher({ st: q.st, a: q.a, b: q.b, c: q.c }); }; // douze propositions bien différentes, puis on recommence
+$('plusNom').oninput = (e) => { const id = fiche(ouverte).genre, n = e.target.value.trim(); if (!PLUS[id] || !n) return; PLUS[id].nom = n; const m = simple(n); if (m && !PLUS[id].mots.includes(m)) PLUS[id].mots = PLUS[id].mots.filter((x) => x !== PLUS[id].saisi).concat(m); PLUS[id].saisi = m; aRevoir = true; garderPlus(); $('gNom').textContent = n; rendu(); };
+$('creer').onclick = () => { const f = fiche(ouverte), id = 'n-' + Date.now().toString(36); creerGenre(id, 'Nouveau genre', []); if (f.genre) f.alt = [f.genre, ...(f.alt || []).filter((g) => g !== f.genre)].slice(0, 4); f.genre = id; f.manuel = true; $('dGenre').open = false; change(); $('dPlus').open = true; $('plusNom').focus(); $('plusNom').select(); };
+$('plusSup').onclick = () => { const id = fiche(ouverte).genre, l = memeGenre(id); delete PLUS[id]; for (const k in fiches) { const f = fiches[k]; if (f.alt) f.alt = f.alt.filter((g) => g !== id); if (f.genre === id) { f.genre = null; f.manuel = false; f.vu = Date.now(); f.source = 'Genre supprimé : choisis-en un autre.'; } } garderPlus(); sauver(); $('dGenre').open = true; dessinerFiche(); for (const p of l) tuile(p.id); resume(); };
 const pl = () => pls.find((p) => p.id === ouverte);
 function ouvrir(id) {
-  ouverte = id; const p = pl(), f = fiche(id); $('nom').textContent = p.nom; if (p.image) $('avant').firstChild.src = $('grandAct').src = p.image; $('dGenre').open = f.genre === null && !actuelle(f); $('dReg').open = false;
+  ouverte = id; const p = pl(), f = fiche(id); $('nom').textContent = p.nom; if (p.image) $('avant').firstChild.src = $('grandAct').src = p.image; $('dGenre').open = f.genre === null && !actuelle(f); $('dReg').open = $('dPlus').open = false;
   $('fiche').hidden = false; $('fiche').scrollTop = 0; document.body.style.overflow = 'hidden'; const i = attente.indexOf(p); if (i > 0) attente.unshift(...attente.splice(i, 1)); dessinerFiche(); $('fermer').focus({ preventScroll: true });
 }
-$('fermer').onclick = () => { const id = ouverte; ouverte = null; $('fiche').hidden = true; document.body.style.overflow = ''; tuile(id); filtrer(); resume(); };
+/* Un genre créé ou renommé attire les groupes déjà classés tout seuls qui portent cette étiquette */
+let aRevoir = false;
+function reclasser() { aRevoir = false; let n = 0; for (const p of pls) { const f = fiche(p.id); if (f.manuel || !f.tg || finie(f) || DEJA[cle(p.nom)]) continue; const k = classer(f.tg); if (k[0] && k[0] !== f.genre && PLUS[k[0]]) { f.genre = k[0]; f.alt = k.slice(1); n++; tuile(p.id); } } if (n) { sauver(); avis(n + (n > 1 ? ' autres groupes classés' : ' autre groupe classé') + ' dans ce genre.'); } }
+$('fermer').onclick = () => { if (aRevoir) reclasser(); const id = ouverte; ouverte = null; $('fiche').hidden = true; document.body.style.overflow = ''; tuile(id); filtrer(); resume(); };
 $('ecarter').onclick = () => { const p = pl(); fiche(p.id).choix = false; sauver(); retirer(p); avis(p.nom + ' est écartée. Tu peux la remettre en bas de la liste.'); };
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('fiche').hidden) $('fermer').click(); });
 function dessinerFiche() {
   const id = ouverte, f = fiche(id); if (!actuelle(f)) demander(pl()); $('gNom').textContent = f.genre ? G[f.genre][0] : f.genre === null ? 'Genre à choisir' : actuelle(f) ? 'Déjà faite' : 'Recherche du genre…'; $('gSource').textContent = f.manuel ? 'Choisi par toi' : f.source || (actuelle(f) ? 'Touche « Nouvelle » pour en proposer une autre.' : '');
   $('autres').replaceChildren(...(f.alt || []).filter((g) => g !== f.genre).map(bouton)); document.querySelectorAll('#genres button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.g === f.genre));
+  const gp = PLUS[f.genre]; $('dPlus').hidden = !gp || actuelle(f); if (gp) { const n = memeGenre(f.genre).length; $('plusN').textContent = n > 1 ? 'Le changement vaut pour les ' + n + ' playlists de ce genre.' : 'Les prochains groupes de ce genre auront les mêmes couleurs.'; if (document.activeElement !== $('plusNom')) $('plusNom').value = gp.nom; for (const [z, v] of [['plusA', gp.a], ['plusB', gp.b]]) document.querySelectorAll('#' + z + ' button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.h === v)); document.querySelectorAll('#plusSt button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === gp.st)); }
   $('logoT').textContent = f.logo ? 'Changer le logo' : 'Choisir le logo'; $('siLogo').hidden = $('siLogo2').hidden = !f.logo; $('nomTxt').value = f.nomTxt || ''; $('nomTxt').placeholder = nomDe(id); $('inverser').setAttribute('aria-pressed', !!f.inv); $('siTol').hidden = f.bg === 'aucun'; $('tol').value = f.tol ?? 30; $('siTexte').hidden = !!f.logo; $('texte').value = f.texte; $('texte').placeholder = f.genre ? G[f.genre][1].replace('\n', ' ') : ''; $('size').value = f.size; $('y').value = f.y;
   for (const k of ['tint', 'bg', 'nomCol']) document.querySelectorAll('#' + k + ' button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === (f[k] || 'auto')));
   const act = actuelle(f), im = pl().image; $('vue').hidden = !f.perso || faite(f); document.querySelectorAll('#vue button').forEach((b) => b.setAttribute('aria-pressed', (b.dataset.v === 'actuelle') === act)); $('grandAct').hidden = !act; $('grand').hidden = act; $('avant').hidden = !im || act || faite(f);
@@ -593,7 +673,7 @@ async function lireListe() {
 async function installer(l) {
   toutes = l;
   for (const p of toutes) {
-    const f = fiche(p.id), d = DEJA[cle(p.nom)]; f.perso = aMoi(p); if (d && !f.manuel && f.genre && f.genre !== d) f.genre = undefined;
+    const f = fiche(p.id), d = DEJA[cle(p.nom)]; f.perso = aMoi(p); if (f.nomVu && f.nomVu !== p.nom && !f.manuel) f.genre = undefined; if (d && !f.manuel && f.genre && f.genre !== d) f.genre = undefined;
     if (f.genre === null && !f.manuel && Date.now() - (f.vu || 0) > 6048e5) f.genre = undefined; // un genre introuvable est recherché de nouveau après une semaine
     if (f.artiste && f.regle !== 6 && !d) { f.artiste = !!f.qui && memeNom(p.nom, f.qui.nom); f.regle = 6; }
     if (f.nomVu !== p.nom || (f.vide && Date.now() - (f.triee || 0) > 864e5)) f.artiste = undefined;
