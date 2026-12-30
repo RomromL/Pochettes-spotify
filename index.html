@@ -110,7 +110,7 @@ code{display:block;background:var(--puits);padding:12px;border-radius:4px;font:1
     <details id="dEcart" hidden><summary id="ecartT"></summary><p class="doux">L'appli n'y touche pas. Une playlist n'est gardée que si son nom est exactement celui d'un artiste.</p><div id="ecart"></div></details>
     <button id="relire" type="button" style="margin-top:20px">Relire mes playlists Spotify</button>
     <button id="quitter" type="button">Se déconnecter</button>
-    <p class="doux">Version 8</p>
+    <p class="doux">Version 9</p>
   </section>
 </main>
 
@@ -382,16 +382,33 @@ const aMoi = (p) => !!p.image && !/mosaic|ab67616d/.test(p.image);
 const actuelle = (f) => !!f.perso && !faite(f) && (f.vue ? f.vue === 'actuelle' : !f.logo && !f.manuel && !f.envoi);
 const prete = (f) => !!f.genre && !!f.logo && !faite(f) && !actuelle(f), finie = (f) => faite(f) || actuelle(f);
 
-let tourMB = Promise.resolve();
-function mb(chemin) { // MusicBrainz : une demande par seconde au plus
+let tourMB = Promise.resolve(), pauseMB = 0, refusMB = 0;
+function mb(chemin) { // MusicBrainz : une demande par seconde au plus ; s'il est saturé (503), on insiste doucement
   const r = tourMB.then(async () => {
-    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 10000);
-    try { const x = await fetch('https://musicbrainz.org/ws/2/' + chemin + '&fmt=json', { signal: ctl.signal }); if (x.status === 404) return null; if (!x.ok) throw new Error('MusicBrainz ' + x.status); return await x.json(); } finally { clearTimeout(t); }
+    for (let n = 0; ; n++) {
+      const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 12000); let x = null;
+      try { x = await fetch('https://musicbrainz.org/ws/2/' + chemin + '&fmt=json', { signal: ctl.signal }); if (x.ok) { const j = await x.json(); refusMB = 0; return j; } } catch { x = null; } finally { clearTimeout(t); }
+      if (x && x.status === 404) return null;
+      if (x && x.status !== 503 && x.status !== 429 && x.status < 500) throw new Error('MusicBrainz ' + x.status + '.');
+      if (n === 2) throw Object.assign(new Error('MusicBrainz est saturé.'), { mb: true });
+      await dodo([3000, 7000][n]);
+    }
   });
-  tourMB = r.catch(() => {}).then(() => dodo(1100)); return r;
+  tourMB = r.catch(() => {}).then(() => dodo(1300)); return r;
+}
+async function wikidata(id) { // secours, d'après l'identifiant Spotify exact de l'artiste
+  if (!/^[0-9A-Za-z]{22}$/.test(id || '')) return [];
+  const q = 'SELECT DISTINCT ?l WHERE { ?a wdt:P1902 "' + id + '"; wdt:P136 ?g. ?g rdfs:label ?l. FILTER(lang(?l) = "en") }', ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 12000);
+  try { const x = await fetch('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(q), { signal: ctl.signal }); return x.ok ? (await x.json()).results.bindings.map((b) => [b.l.value, 1]) : []; } catch { return []; } finally { clearTimeout(t); }
 }
 const tagsDe = (x) => { const m = {}; for (const g of (x.genres || []).concat(x.tags || [])) if (g.count > 0) m[g.name] = Math.max(m[g.name] || 0, g.count); return Object.entries(m).sort((a, b) => b[1] - a[1]); };
 async function tagsArtiste(a) {
+  let t = [], refus = null; if (Date.now() < pauseMB) refus = Object.assign(new Error('MusicBrainz est saturé.'), { mb: true, deja: true }); // on ne le sollicite pas pendant sa pause
+  else try { t = await tagsMB(a); } catch (e) { if (!e.mb) throw e; refus = e; }
+  if (!classer(t).length) { const w = await wikidata(a.id); if (classer(w).length) return w; if (refus) throw refus; }
+  return t;
+}
+async function tagsMB(a) {
   if (a.id) { // le lien Spotify évite de confondre deux groupes du même nom
     const u = await mb('url?resource=' + encodeURIComponent('https://open.spotify.com/artist/' + a.id) + '&inc=artist-rels'), rel = u && (u.relations || []).find((x) => x.artist);
     if (rel) { const x = await mb('artist/' + rel.artist.id + '?inc=genres+tags'), t = x ? tagsDe(x) : []; if (t.length) return t; }
@@ -441,13 +458,17 @@ async function chercher(p) {
   if (k.length) fini(k[0], a.nom + ' : ' + noms, k.slice(1)); else fini(null, t.length ? a.nom + ' : ' + noms + '. Hors de ton référentiel, choisis le genre.' : 'Genre de ' + a.nom + ' introuvable : choisis-le.');
 }
 let aTrier = [], attente = [], tourne = false;
+/* Pendant une pause de MusicBrainz, seules avancent les playlists pour lesquelles Wikidata n'a pas encore été essayé */
+const prochain = () => Date.now() < pauseMB ? attente.findIndex((p) => !p.wd) : attente.length ? 0 : -1;
 async function fileGenres() { // un tri (Spotify), puis un genre (MusicBrainz), et ainsi de suite, sans se presser
   if (tourne) return; tourne = true; let rates = 0, lu = 0;
   while ((aTrier.length && !enPause()) || attente.length) {
     if (document.hidden) { await dodo(1500); continue; }
+    attente = attente.filter((p) => fiche(p.id).genre === undefined); // genre choisi à la main entre-temps
+    if (prochain() < 0 && (!aTrier.length || enPause())) { resume(); await dodo(1000); continue; }
     for (const tri1 of [true, false]) {
-      const file = tri1 ? aTrier : attente; if (!file.length || (tri1 && (enPause() || (attente[0] && attente[0].id === ouverte)))) continue;
-      if (tri1) await dodo(Math.max(0, lu + 1500 - Date.now())); const p = file.shift(); p.enCours = true;
+      const file = tri1 ? aTrier : attente; if (!file.length || (tri1 ? enPause() || (attente[0] && attente[0].id === ouverte && prochain() === 0) : prochain() < 0)) continue;
+      if (tri1) await dodo(Math.max(0, lu + 1500 - Date.now())); const p = tri1 ? file.shift() : file.splice(prochain(), 1)[0]; p.enCours = true;
       try {
         if (tri1) { if (await trier(p)) lu = Date.now(); if (estArtiste(p.id)) admettre(p); else refuser(p); }
         else if (estArtiste(p.id)) { await chercher(p); await tuile(p.id); if (ouverte === p.id) dessinerFiche(); }
@@ -456,7 +477,8 @@ async function fileGenres() { // un tri (Spotify), puis un genre (MusicBrainz), 
         p.enCours = false;
         if (!lire('jeton')) { tourne = false; return; }
         if (e.pause) file.unshift(p);
-        else { const k = tri1 ? 'essaisTri' : 'essais'; p[k] = (p[k] || 0) + 1; if (p[k] < 3) file.push(p); if (++rates > 5) { $('etat').textContent = 'Recherche interrompue : ' + e.message + ' Rouvre l’appli pour reprendre.'; tourne = false; return; } await dodo(2500); }
+        else if (e.mb) { file.push(p); p.wd = true; if (!e.deja) pauseMB = Date.now() + [30, 60, 120, 300][Math.min(refusMB++, 3)] * 1000; }
+        else { const k = tri1 ? 'essaisTri' : 'essais'; p[k] = (p[k] || 0) + 1; if (p[k] < 3) file.push(p); if (++rates > 5) { $('etat').textContent = 'Recherche interrompue : ' + e.message + ' Touche « Relire mes playlists Spotify » pour reprendre.'; tourne = false; return; } await dodo(2500); }
       }
       p.enCours = false; resume();
     }
@@ -481,7 +503,7 @@ function ecartees() {
 }
 function resume() {
   const m = aTrier.length, n = pls.filter((p) => fiche(p.id).genre === undefined && !finie(fiche(p.id))).length, q = pls.filter((p) => fiche(p.id).genre === null && !finie(fiche(p.id))).length, d = pls.filter((p) => finie(fiche(p.id))).length, r = pls.filter((p) => prete(fiche(p.id))).length;
-  const k = pls.length - d; $('etat').textContent = (k ? k + (k > 1 ? ' pochettes' : ' pochette') + ' à faire' : 'Aucune pochette à faire') + (d ? ', ' + d + (d > 1 ? ' déjà faites. ' : ' déjà faite. ') : '. ') + (m ? (enPause() ? erreurPause().message + ' Encore ' + m + ' à trier.' : 'Tri en cours : encore ' + m + '.') : n ? 'Recherche du genre : encore ' + n + '.' : q ? 'Genre à choisir pour ' + q + '.' : k ? 'Tous les genres sont trouvés.' : '');
+  const k = pls.length - d; $('etat').textContent = (k ? k + (k > 1 ? ' pochettes' : ' pochette') + ' à faire' : 'Aucune pochette à faire') + (d ? ', ' + d + (d > 1 ? ' déjà faites. ' : ' déjà faite. ') : '. ') + (m ? (enPause() ? erreurPause().message + ' Encore ' + m + ' à trier.' : 'Tri en cours : encore ' + m + '.') : n ? (Date.now() < pauseMB ? 'MusicBrainz est saturé, nouvel essai dans ' + Math.ceil((pauseMB - Date.now()) / 1000) + ' s. Tu peux aussi choisir le genre toi-même.' : 'Recherche du genre : encore ' + n + '.') : q ? 'Genre à choisir pour ' + q + '.' : k ? 'Tous les genres sont trouvés.' : '');
   $('tout').disabled = !r; $('tout').textContent = r ? 'Tout envoyer (' + r + ')' : 'Tout envoyer';
 }
 
